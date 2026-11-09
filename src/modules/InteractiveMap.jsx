@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as L from 'leaflet';
+import { getEdgeKey } from '../algorithms/graphAdapter.js';
 import { MAP_THEMES } from './theme';
 
 const EMPTY_LIST = [];
+const EMPTY_SET = new Set();
 const SPEED_INTERVALS = { slow: 520, medium: 260, fast: 100 };
 const ALGORITHM_COLORS = {
   'A*': '#22d3ee',
@@ -90,6 +92,9 @@ function makePopup(node, callbacksRef) {
 
 export default function InteractiveMap({
   graph,
+  temporaryBlockedEdges = new Set(),
+  nightRiskyEdges = EMPTY_SET,
+  nightSafetyActive = false,
   path = EMPTY_LIST,
   visitedSequence = EMPTY_LIST,
   visitedOrder,
@@ -298,12 +303,22 @@ export default function InteractiveMap({
     const darkColors = darkMode;
 
     for (const edge of visibleEdges) {
-      L.polyline([[edge.from.lat, edge.from.lon], [edge.to.lat, edge.to.lon]], {
-        color: edge.blocked ? '#ef4444' : darkColors ? '#64748b' : '#475569',
-        weight: edge.blocked ? 3 : 2,
-        opacity: edge.blocked ? 0.9 : darkColors ? 0.8 : 0.55,
-        dashArray: edge.blocked ? '6 5' : null
+      const isTemporarilyBlocked = temporaryBlockedEdges.has(getEdgeKey(edge.from.id, edge.to.id));
+      const isBlocked = isTemporarilyBlocked || edge.blocked;
+      const isNightRisky = nightRiskyEdges.has(getEdgeKey(edge.from.id, edge.to.id));
+      const road = L.polyline([[edge.from.lat, edge.from.lon], [edge.to.lat, edge.to.lon]], {
+        color: isBlocked ? '#ef4444' : isNightRisky ? '#facc15' : darkColors ? '#64748b' : '#475569',
+        weight: isBlocked ? 4 : isNightRisky ? 3 : 2,
+        opacity: isBlocked ? 1 : isNightRisky ? 0.95 : darkColors ? 0.8 : 0.55,
+        dashArray: isBlocked ? '8 5' : isNightRisky ? '4 4' : null
       }).addTo(layer);
+      if (isTemporarilyBlocked) road.bindTooltip('Temporarily blocked road');
+      else if (isBlocked) road.bindTooltip('Permanently blocked road');
+      else if (isNightRisky) {
+        road.bindTooltip(nightSafetyActive
+          ? 'Night-risky road (night penalty active)'
+          : 'Night-risky road (normal cost outside nighttime or disabled)');
+      }
     }
 
     for (const node of visibleNodes) {
@@ -324,7 +339,17 @@ export default function InteractiveMap({
       if (node.isBlocked) marker.bindTooltip(`BLOCKED${node.obstructionType ? `: ${node.obstructionType}` : ''}`);
       marker.bindPopup(makePopup(node, callbacksRef));
     }
-  }, [detailsVisible, visibleEdges, visibleNodes, darkMode, startNode, goalNode]);
+  }, [
+    detailsVisible,
+    visibleEdges,
+    visibleNodes,
+    darkMode,
+    startNode,
+    goalNode,
+    temporaryBlockedEdges,
+    nightRiskyEdges,
+    nightSafetyActive
+  ]);
 
   useEffect(() => {
     let timerId;
@@ -419,6 +444,8 @@ export default function InteractiveMap({
       <div className="map-route-legend" aria-label="Route legend">
         <span><i className="legend-route" style={{ backgroundColor: routeColor }} /> {algorithm} route</span>
         <span><i className="legend-visited" style={{ backgroundColor: routeColor }} /> Expansion</span>
+        {temporaryBlockedEdges.size > 0 && <span><i className="legend-blocked" /> Temporary block</span>}
+        {nightRiskyEdges.size > 0 && <span><i className="legend-night-risk" /> Night-risky road</span>}
       </div>
       <div className="map-legend" aria-label="Map legend">
         <span><i className="legend-from" /> FROM</span>
