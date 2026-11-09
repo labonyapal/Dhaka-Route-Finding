@@ -1,9 +1,12 @@
-import { canTraverseEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter';
+import { canTraverseEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter.js';
 
 export function runDFS(graph, startNodeId, goalNodeId) {
     const searchGraph = normalizeSearchGraph(graph);
     if (!searchGraph[startNodeId] || !searchGraph[goalNodeId] || hasBlockedEndpoint(searchGraph, startNodeId, goalNodeId)) {
-        return { path: [], visitedSequence: [] };
+        return { path: [], visitedSequence: [], found: false };
+    }
+    if (startNodeId === goalNodeId) {
+        return { path: [startNodeId], visitedSequence: [startNodeId], found: true };
     }
 
     const stack = [startNodeId];
@@ -25,7 +28,7 @@ export function runDFS(graph, startNodeId, goalNodeId) {
             for (let i = neighbors.length - 1; i >= 0; i--) {
                 const nextNode = neighbors[i].nodeId;
                 if (!canTraverseEdge(searchGraph, neighbors[i])) continue;
-                if (!visitedNodes.has(nextNode)) {
+                if (!visitedNodes.has(nextNode) && tracebackMap[nextNode] === undefined) {
                     tracebackMap[nextNode] = currentNode;
                     stack.push(nextNode);
                 }
@@ -33,10 +36,8 @@ export function runDFS(graph, startNodeId, goalNodeId) {
         }
     }
 
-    return {
-        path: reconstructPath(tracebackMap, goalNodeId),
-        visitedSequence: searchSequence
-    };
+    const path = reconstructPath(tracebackMap, goalNodeId);
+    return { path, visitedSequence: searchSequence, found: path.length > 0 };
 }
 
 function reconstructPath(tracebackMap, goalId) {
@@ -46,7 +47,7 @@ function reconstructPath(tracebackMap, goalId) {
         pathList.unshift(curr);
         curr = tracebackMap[curr];
     }
-    return pathList.length > 1 ? pathList : [];
+    return pathList;
 }
 
 // At the bottom of src/algorithms/dfs.js
