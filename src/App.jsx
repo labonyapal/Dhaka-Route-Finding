@@ -6,7 +6,9 @@ import { ucs } from './algorithms/ucs';
 import { ids } from './algorithms/ids';
 import { greedyBFS } from './algorithms/greedyBFS';
 import { astar } from './algorithms/astar';
-import { calculateTraversalCost } from './algorithms/routingCosts';
+import { calculateRouteCost, isNightTime } from './algorithms/routingCosts.js';
+import { selectRandomBlockedEdges } from './algorithms/edgeBlockSimulation.js';
+import { selectRandomNightRiskyEdges } from './algorithms/nightSafetySimulation.js';
 import SidebarControls from './modules/SidebarControls';
 import InteractiveMap from './modules/InteractiveMap';
 import MetricsPanel from './modules/MetricsPanel';
@@ -19,6 +21,7 @@ export default function App() {
   const [hourOfDay, setHourOfDay] = useState(12);
   const [trafficWeight, setTrafficWeight] = useState(1.2);
   const [waterlogWeight, setWaterlogWeight] = useState(1.5);
+  const [junctionWeight, setJunctionWeight] = useState(0);
   const [waterlogConfig, setWaterlogConfig] = useState({
     active: false,
     centerLat: 23.7955,
@@ -28,6 +31,13 @@ export default function App() {
   });
   const [startNodeSelection, setStartNodeSelection] = useState('');
   const [goalNodeSelection, setGoalNodeSelection] = useState('');
+  const [requestedBlockCount, setRequestedBlockCount] = useState(0);
+  const [temporaryBlockedEdges, setTemporaryBlockedEdges] = useState(() => new Set());
+  const [blockSimulationMessage, setBlockSimulationMessage] = useState('');
+  const [requestedNightRiskyCount, setRequestedNightRiskyCount] = useState(0);
+  const [nightRiskyEdges, setNightRiskyEdges] = useState(() => new Set());
+  const [nightSafetyEnabled, setNightSafetyEnabled] = useState(true);
+  const [nightSafetyWeight, setNightSafetyWeight] = useState(0.5);
   const [pendingNodeId, setPendingNodeId] = useState(null);
   const [darkMode, setDarkMode] = useState(false);
   const [animationSpeed, setAnimationSpeed] = useState('medium');
@@ -53,6 +63,13 @@ export default function App() {
   }, [mirpurGraph, nodeIds]);
   const startNode = mirpurGraph?.nodes[startNodeSelection] ? startNodeSelection : defaultEndpoints.start;
   const goalNode = mirpurGraph?.nodes[goalNodeSelection] ? goalNodeSelection : defaultEndpoints.goal;
+  const routingGraph = useMemo(() => mirpurGraph
+    ? { ...mirpurGraph, blockedEdges: temporaryBlockedEdges }
+    : null, [mirpurGraph, temporaryBlockedEdges]);
+  const nightSafetyActive = nightSafetyEnabled
+    && isNightTime(hourOfDay)
+    && nightSafetyWeight > 0
+    && nightRiskyEdges.size > 0;
   const nodeOptions = useMemo(() => {
     if (!mirpurGraph) return [];
     const isCuratedGraph = !mirpurGraph.source?.includes('OpenStreetMap');
@@ -92,15 +109,63 @@ export default function App() {
     };
   }, []);
 
-  const confirmNodeSelection = (nodeId, endpoint) => {
+  const updateEndpoint = (nodeId, endpoint) => {
+    const currentNodeId = endpoint === 'start' ? startNode : goalNode;
+    if (String(currentNodeId) !== String(nodeId)) {
+      setTemporaryBlockedEdges(new Set());
+      setBlockSimulationMessage('Temporary blocks cleared because the endpoints changed.');
+    }
     if (endpoint === 'start') setStartNodeSelection(nodeId);
     else setGoalNodeSelection(nodeId);
     setPendingNodeId(null);
     setSearchResult(null);
   };
 
-  const runAlgorithm = (algorithmName = selectedAlgo) => {
+  const applyRandomBlocks = () => {
     if (!mirpurGraph) return;
+    const selectedEdges = selectRandomBlockedEdges(
+      mirpurGraph,
+      startNode,
+      goalNode,
+      requestedBlockCount
+    );
+    setTemporaryBlockedEdges(selectedEdges);
+    setNightRiskyEdges((currentEdges) => new Set(
+      [...currentEdges].filter((edgeKey) => !selectedEdges.has(edgeKey))
+    ));
+    setBlockSimulationMessage(selectedEdges.size === 0 && requestedBlockCount > 0
+      ? 'No eligible roads found in the selected corridor.'
+      : `${selectedEdges.size} temporary road${selectedEdges.size === 1 ? '' : 's'} blocked.`);
+    setSearchResult(null);
+  };
+
+  const clearTemporaryBlocks = () => {
+    setTemporaryBlockedEdges(new Set());
+    setBlockSimulationMessage('All temporary road blocks cleared.');
+    setSearchResult(null);
+  };
+
+  const updateNightRiskyCount = (count) => {
+    setRequestedNightRiskyCount(count);
+    setNightRiskyEdges(routingGraph
+      ? selectRandomNightRiskyEdges(routingGraph, startNode, goalNode, count)
+      : new Set());
+    setSearchResult(null);
+  };
+
+  const regenerateNightRiskyRoads = () => {
+    if (!routingGraph) return;
+    setNightRiskyEdges(selectRandomNightRiskyEdges(
+      routingGraph,
+      startNode,
+      goalNode,
+      requestedNightRiskyCount
+    ));
+    setSearchResult(null);
+  };
+
+  const runAlgorithm = (algorithmName = selectedAlgo) => {
+    if (!routingGraph) return;
     setIsSimulating(true);
     setSearchResult(null);
 
@@ -115,26 +180,45 @@ export default function App() {
       };
       const algorithm = algorithmByName[algorithmName] ?? astar;
       const startedAt = performance.now();
-      const routingConfig = { hourOfDay, trafficWeight, waterlogWeight, waterlogConfig };
+      const routingConfig = {
+        hourOfDay,
+        trafficWeight,
+        waterlogWeight,
+        waterlogConfig,
+        junctionWeight,
+        nightRiskyEdges,
+        nightSafetyEnabled,
+        nightSafetyWeight
+      };
       const rawResult = algorithmName === 'IDS'
-        ? algorithm(mirpurGraph, startNode, goalNode)
-        : algorithm(mirpurGraph, startNode, goalNode, routingConfig);
+        ? algorithm(routingGraph, startNode, goalNode)
+        : algorithm(routingGraph, startNode, goalNode, routingConfig);
       const duration = performance.now() - startedAt;
-      const path = rawResult.path ?? [];
-      const calculatedCost = path.slice(1).reduce((total, nodeId, index) => {
-        const edge = mirpurGraph.adjacency[path[index]]?.find(neighbor => neighbor.nodeId === nodeId);
-        if (!edge) return total;
-        return total + calculateTraversalCost(
-          mirpurGraph.nodes[path[index]],
-          mirpurGraph.nodes[nodeId],
-          routingConfig
-        );
-      }, 0);
+      const path = Array.isArray(rawResult.path) ? rawResult.path : [];
+      const matchesEndpoints = path.length > 0
+        && String(path[0]) === String(startNode)
+        && String(path[path.length - 1]) === String(goalNode);
+      const calculatedCost = matchesEndpoints
+        ? calculateRouteCost(path, routingGraph, routingConfig)
+        : null;
+      const hasSearchCost = Object.hasOwn(rawResult, 'totalCost');
+      const reportedSearchCost = rawResult.totalCost;
+      const searchCostIsValid = !hasSearchCost
+        || (Number.isFinite(reportedSearchCost) && reportedSearchCost >= 0);
+      const searchCostMatchesPath = !hasSearchCost
+        || (searchCostIsValid && calculatedCost !== null
+          && Math.abs(reportedSearchCost - calculatedCost) <= 1e-8 * Math.max(1, calculatedCost));
+      const found = rawResult.found === true
+        && matchesEndpoints
+        && calculatedCost !== null
+        && searchCostMatchesPath;
+      const resultPath = found ? path : [];
 
       const result = {
-        path,
+        path: resultPath,
         visitedSequence: rawResult.visitedSequence ?? [],
-        cost: Number((rawResult.totalCost ?? calculatedCost).toFixed(2)),
+        cost: found ? Number((hasSearchCost ? reportedSearchCost : calculatedCost).toFixed(2)) : null,
+        found,
         algorithm: algorithmName,
         duration,
         completedAt: Date.now()
@@ -165,14 +249,32 @@ export default function App() {
               runAlgorithm(algorithmName);
             }}
             startNode={startNode}
-            onStartNodeChange={setStartNodeSelection}
+            onStartNodeChange={(nodeId) => updateEndpoint(nodeId, 'start')}
             goalNode={goalNode}
-            onGoalNodeChange={setGoalNodeSelection}
+            onGoalNodeChange={(nodeId) => updateEndpoint(nodeId, 'goal')}
             nodeOptions={nodeOptions}
+            requestedBlockCount={requestedBlockCount}
+            onBlockCountChange={setRequestedBlockCount}
+            blockedRoadCount={temporaryBlockedEdges.size}
+            blockSimulationMessage={blockSimulationMessage}
+            onApplyRandomBlocks={applyRandomBlocks}
+            onClearTemporaryBlocks={clearTemporaryBlocks}
+            requestedNightRiskyCount={requestedNightRiskyCount}
+            nightRiskyRoadCount={nightRiskyEdges.size}
+            onNightRiskyCountChange={updateNightRiskyCount}
+            onRegenerateNightRiskyRoads={regenerateNightRiskyRoads}
+            nightSafetyEnabled={nightSafetyEnabled}
+            onNightSafetyEnabledChange={setNightSafetyEnabled}
+            nightSafetyPercentage={nightSafetyWeight * 100}
+            onNightSafetyPercentageChange={(percentage) => setNightSafetyWeight(percentage / 100)}
+            nightSafetyActive={nightSafetyActive}
+            nightTime={isNightTime(hourOfDay)}
             hourOfDay={hourOfDay}
             onHourChange={setHourOfDay}
             trafficFactor={trafficWeight}
             onTrafficChange={setTrafficWeight}
+            junctionWeight={junctionWeight}
+            onJunctionWeightChange={setJunctionWeight}
             waterlogFactor={waterlogWeight}
             onWaterlogChange={setWaterlogWeight}
             waterlogConfig={waterlogConfig}
@@ -188,7 +290,10 @@ export default function App() {
 
         {mirpurGraph ? (
           <InteractiveMap
-            graph={mirpurGraph}
+            graph={routingGraph}
+            temporaryBlockedEdges={temporaryBlockedEdges}
+            nightRiskyEdges={nightRiskyEdges}
+            nightSafetyActive={nightSafetyActive}
             path={searchResult?.path ?? []}
             visitedOrder={searchResult?.visitedSequence ?? []}
             startNode={startNode}
@@ -202,7 +307,7 @@ export default function App() {
             pendingNodeId={pendingNodeId}
             onNodeClick={setPendingNodeId}
             onPendingChange={setPendingNodeId}
-            onNodeConfirm={confirmNodeSelection}
+            onNodeConfirm={updateEndpoint}
             darkMode={darkMode}
             speed={animationSpeed}
             algorithm={selectedAlgo}
