@@ -1,11 +1,14 @@
-import { CustomMinHeap } from './minHeap';
-import { canTraverseWeightedEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter';
-import { calculateHeuristic, calculateTraversalCost } from './routingCosts';
+import { CustomMinHeap } from './minHeap.js';
+import { canTraverseWeightedEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter.js';
+import { calculateHeuristic, calculateTraversalCost } from './routingCosts.js';
 
 export function runAStar(graph, startNodeId, goalNodeId, routingConfig = {}) {
     const searchGraph = normalizeSearchGraph(graph);
     if (!searchGraph[startNodeId] || !searchGraph[goalNodeId] || hasBlockedEndpoint(searchGraph, startNodeId, goalNodeId)) {
-        return { path: [], visitedSequence: [], totalCost: Infinity };
+        return { path: [], visitedSequence: [], totalCost: null, found: false };
+    }
+    if (startNodeId === goalNodeId) {
+        return { path: [startNodeId], visitedSequence: [startNodeId], totalCost: 0, found: true };
     }
 
     const frontier = new CustomMinHeap();
@@ -15,7 +18,10 @@ export function runAStar(graph, startNodeId, goalNodeId, routingConfig = {}) {
     const searchSequence = [];
 
     costRegistry[startNodeId] = 0;
-    frontier.insert({ id: startNodeId, priority: calculateHeuristic(searchGraph[startNodeId], searchGraph[goalNodeId], routingConfig) });
+    frontier.insert({
+        id: startNodeId,
+        priority: calculateHeuristic(searchGraph[startNodeId], searchGraph[goalNodeId], routingConfig, { includeWaterlogging: false })
+    });
     tracebackMap[startNodeId] = null;
 
     while (!frontier.isEmpty()) {
@@ -34,12 +40,23 @@ export function runAStar(graph, startNodeId, goalNodeId, routingConfig = {}) {
             if (!canTraverseWeightedEdge(searchGraph, edge)) continue;
             if (visitedNodes.has(nextNode)) continue;
 
-            const dynamicWeight = calculateTraversalCost(searchGraph[currentNode], searchGraph[nextNode], routingConfig);
+            const dynamicWeight = calculateTraversalCost(
+                searchGraph[currentNode],
+                searchGraph[nextNode],
+                routingConfig,
+                searchGraph
+            );
+            if (!Number.isFinite(dynamicWeight) || dynamicWeight < 0) continue;
             const tentativeCost = costRegistry[currentNode] + dynamicWeight;
 
             if (tentativeCost < (costRegistry[nextNode] ?? Infinity)) {
                 costRegistry[nextNode] = tentativeCost;
-                const heuristicCost = calculateHeuristic(searchGraph[nextNode], searchGraph[goalNodeId], routingConfig);
+                const heuristicCost = calculateHeuristic(
+                    searchGraph[nextNode],
+                    searchGraph[goalNodeId],
+                    routingConfig,
+                    { includeWaterlogging: false }
+                );
                 const totalPriority = tentativeCost + heuristicCost;
                 
                 tracebackMap[nextNode] = currentNode;
@@ -48,11 +65,10 @@ export function runAStar(graph, startNodeId, goalNodeId, routingConfig = {}) {
         }
     }
 
-    return {
-        path: reconstructPath(tracebackMap, goalNodeId),
-        visitedSequence: searchSequence,
-        totalCost: costRegistry[goalNodeId] ?? Infinity
-    };
+    const path = reconstructPath(tracebackMap, goalNodeId);
+    const totalCost = costRegistry[goalNodeId];
+    const found = path.length > 0 && Number.isFinite(totalCost) && totalCost >= 0;
+    return { path: found ? path : [], visitedSequence: searchSequence, totalCost: found ? totalCost : null, found };
 }
 
 function reconstructPath(tracebackMap, goalId) {
@@ -62,7 +78,7 @@ function reconstructPath(tracebackMap, goalId) {
         pathList.unshift(curr);
         curr = tracebackMap[curr];
     }
-    return pathList.length > 1 ? pathList : [];
+    return pathList;
 }
 
 // At the bottom of src/algorithms/astar.js
