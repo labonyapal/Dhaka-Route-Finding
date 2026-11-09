@@ -7,10 +7,28 @@ export default function SidebarControls({
   goalNode,
   onGoalNodeChange,
   nodeOptions,
+  requestedBlockCount,
+  onBlockCountChange,
+  blockedRoadCount,
+  blockSimulationMessage,
+  onApplyRandomBlocks,
+  onClearTemporaryBlocks,
+  requestedNightRiskyCount,
+  nightRiskyRoadCount,
+  onNightRiskyCountChange,
+  onRegenerateNightRiskyRoads,
+  nightSafetyEnabled,
+  onNightSafetyEnabledChange,
+  nightSafetyPercentage,
+  onNightSafetyPercentageChange,
+  nightSafetyActive,
+  nightTime,
   hourOfDay,
   onHourChange,
   trafficFactor,
   onTrafficChange,
+  junctionWeight,
+  onJunctionWeightChange,
   waterlogFactor,
   onWaterlogChange,
   waterlogConfig,
@@ -52,6 +70,84 @@ export default function SidebarControls({
         </select>
       </label>
 
+      <section className="road-block-section" aria-labelledby="road-block-title">
+        <h3 id="road-block-title">Road Block Simulation</h3>
+        <label className="control-field slider-field">
+          <span>Roads to block <strong>{requestedBlockCount}</strong></span>
+          <input
+            type="range"
+            min="0"
+            max="10"
+            step="1"
+            value={requestedBlockCount}
+            onChange={(event) => onBlockCountChange(Number(event.target.value))}
+          />
+        </label>
+        <p className="road-block-count">Currently blocked: {blockedRoadCount}</p>
+        {blockSimulationMessage && <p className="road-block-message" role="status">{blockSimulationMessage}</p>}
+        <button className="road-block-button" type="button" onClick={onApplyRandomBlocks} disabled={isSimulating}>
+          Apply Random Blocks
+        </button>
+        <button className="road-block-clear-button" type="button" onClick={onClearTemporaryBlocks} disabled={isSimulating}>
+          Clear All Blocks
+        </button>
+        <p className="road-block-hint">Blocks clear automatically when either endpoint changes.</p>
+      </section>
+
+      <section className="night-safety-section" aria-labelledby="night-safety-title">
+        <h3 id="night-safety-title">Night Safety Simulation</h3>
+        <label className="control-field slider-field">
+          <span>Risky roads <strong>{requestedNightRiskyCount}</strong></span>
+          <input
+            type="range"
+            min="0"
+            max="20"
+            step="1"
+            value={requestedNightRiskyCount}
+            onChange={(event) => onNightRiskyCountChange(Number(event.target.value))}
+          />
+        </label>
+        <p className="night-safety-count">Selected risky roads: {nightRiskyRoadCount}</p>
+        <label className="night-safety-toggle">
+          <input
+            type="checkbox"
+            checked={nightSafetyEnabled}
+            onChange={(event) => onNightSafetyEnabledChange(event.target.checked)}
+          />
+          <span>Enable night safety penalty</span>
+        </label>
+        <label className="control-field slider-field">
+          <span>Night penalty <strong>{nightSafetyPercentage}%</strong></span>
+          <input
+            type="range"
+            min="0"
+            max="200"
+            step="5"
+            value={nightSafetyPercentage}
+            onChange={(event) => onNightSafetyPercentageChange(Number(event.target.value))}
+          />
+        </label>
+        <p className={`night-safety-status${nightSafetyActive ? ' is-active' : ''}`} role="status">
+          {!nightSafetyEnabled
+            ? 'Night safety is disabled.'
+            : !nightTime
+              ? 'Selected roads currently have normal cost (nighttime is 22:00–06:00).'
+              : nightRiskyRoadCount === 0
+                ? 'Night window active; no risky roads selected.'
+                : nightSafetyPercentage === 0
+                  ? 'Night window active; penalty is set to 0%.'
+                  : 'Night safety penalties active (22:00–06:00).'}
+        </p>
+        <button
+          className="night-safety-button"
+          type="button"
+          onClick={onRegenerateNightRiskyRoads}
+          disabled={isSimulating}
+        >
+          Regenerate Risky Roads
+        </button>
+      </section>
+
       <label className="control-field slider-field">
         <span>Time of day <strong>{Number(hourOfDay).toFixed(2)} h</strong></span>
         <input type="range" min="0" max="24" step="0.25" value={hourOfDay} onChange={(event) => onHourChange(Number(event.target.value))} />
@@ -60,6 +156,20 @@ export default function SidebarControls({
       <label className="control-field slider-field">
         <span>Traffic weight <strong>{Number(trafficFactor).toFixed(1)}x</strong></span>
         <input type="range" min="0" max="3" step="0.1" value={trafficFactor} onChange={(event) => onTrafficChange(Number(event.target.value))} />
+      </label>
+
+      <label className="control-field">
+        <span>Junction penalty <strong>{Number(junctionWeight).toFixed(1)}</strong></span>
+        <input
+          type="number"
+          min="0"
+          step="1"
+          value={junctionWeight}
+          onChange={(event) => {
+            const value = Number(event.target.value);
+            onJunctionWeightChange(Number.isFinite(value) ? Math.max(0, value) : 0);
+          }}
+        />
       </label>
 
       <button
