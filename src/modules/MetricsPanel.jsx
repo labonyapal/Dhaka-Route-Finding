@@ -19,7 +19,7 @@ function ResultsTable({ runs }) {
               {runs.map((run, index) => (
                 <tr key={`${run.algorithm}-${run.completedAt}-${index}`}>
                   <td title={run.algorithm}>{run.algorithm}</td>
-                  <td>{run.cost.toFixed(1)}</td>
+                  <td>{run.found ? run.cost.toFixed(1) : 'No route'}</td>
                   <td>{run.visitedSequence.length}</td>
                   <td>{run.duration.toFixed(1)} ms</td>
                 </tr>
@@ -49,7 +49,9 @@ function ResultsCharts({ runs }) {
       {runs.length === 0 ? (
         <p className="empty-state">Performance graphs will appear after a run.</p>
       ) : metrics.map((metric) => {
-        const values = runs.map((run) => metric.key === 'cost' ? run.cost : run.visitedSequence.length);
+        const values = runs.map((run) => metric.key === 'cost'
+          ? run.found ? run.cost : 0
+          : run.visitedSequence.length);
         const maximum = Math.max(...values, 1);
         return (
           <div className="chart-block" key={metric.key}>
@@ -58,7 +60,7 @@ function ResultsCharts({ runs }) {
               {runs.map((run, index) => {
                 const value = values[index];
                 return (
-                  <div className="chart-column" key={`${run.algorithm}-${run.completedAt}-${index}`} title={`${run.algorithm}: ${value}`}>
+                  <div className="chart-column" key={`${run.algorithm}-${run.completedAt}-${index}`} title={`${run.algorithm}: ${run.found ? value : 'No route'}`}>
                     <span className="chart-value">{Number(value).toFixed(metric.key === 'cost' ? 1 : 0)}</span>
                     <div className={`chart-bar ${metric.color}`} style={{ height: `${Math.max(8, (value / maximum) * 100)}%` }} />
                     <span className="chart-label">{run.algorithm === 'Greedy Best-First Search' ? 'Greedy' : run.algorithm}</span>
@@ -83,11 +85,11 @@ export default function MetricsPanel({ result, runs }) {
               <p className="panel-kicker">LATEST RESULT</p>
               <h2 id="telemetry-title">Route telemetry</h2>
             </div>
-            <span className="status-pill">SUCCESS</span>
+            <span className="status-pill">{result.found ? 'SUCCESS' : 'NO ROUTE'}</span>
           </div>
           <dl className="telemetry-list">
             <div><dt>Route</dt><dd>{result.path.join(' → ') || 'No route found'}</dd></div>
-            <div><dt>Total cost</dt><dd>{result.cost.toFixed(2)}</dd></div>
+            <div><dt>Total cost</dt><dd>{result.found ? result.cost.toFixed(2) : 'N/A'}</dd></div>
             <div><dt>Explored</dt><dd>{result.visitedSequence.length} nodes</dd></div>
             <div><dt>Search sequence</dt><dd>{result.visitedSequence.join(' → ')}</dd></div>
           </dl>
