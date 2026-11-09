@@ -1,9 +1,12 @@
-import { canTraverseEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter';
+import { canTraverseEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter.js';
 
 export function runBFS(graph, startNodeId, goalNodeId) {
     const searchGraph = normalizeSearchGraph(graph);
     if (!searchGraph[startNodeId] || !searchGraph[goalNodeId] || hasBlockedEndpoint(searchGraph, startNodeId, goalNodeId)) {
-        return { path: [], visitedSequence: [] };
+        return { path: [], visitedSequence: [], found: false };
+    }
+    if (startNodeId === goalNodeId) {
+        return { path: [startNodeId], visitedSequence: [startNodeId], found: true };
     }
 
     const queue = [startNodeId];
@@ -29,10 +32,8 @@ export function runBFS(graph, startNodeId, goalNodeId) {
         }
     }
 
-    return {
-        path: reconstructPath(tracebackMap, goalNodeId),
-        visitedSequence: searchSequence
-    };
+    const path = reconstructPath(tracebackMap, goalNodeId);
+    return { path, visitedSequence: searchSequence, found: path.length > 0 };
 }
 
 function reconstructPath(tracebackMap, goalId) {
@@ -42,7 +43,7 @@ function reconstructPath(tracebackMap, goalId) {
         pathList.unshift(curr);
         curr = tracebackMap[curr];
     }
-    return pathList.length > 1 ? pathList : [];
+    return pathList;
 }
 
 // At the bottom of src/algorithms/bfs.js
