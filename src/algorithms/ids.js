@@ -1,9 +1,12 @@
-import { canTraverseEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter';
+import { canTraverseEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter.js';
 
 export function runIDS(graph, startNodeId, goalNodeId, maxDepthLimit = 50) {
     const searchGraph = normalizeSearchGraph(graph);
     if (!searchGraph[startNodeId] || !searchGraph[goalNodeId] || hasBlockedEndpoint(searchGraph, startNodeId, goalNodeId)) {
-        return { path: [], visitedSequence: [] };
+        return { path: [], visitedSequence: [], found: false };
+    }
+    if (startNodeId === goalNodeId) {
+        return { path: [startNodeId], visitedSequence: [startNodeId], found: true };
     }
 
     let searchSequence = [];
@@ -16,12 +19,13 @@ export function runIDS(graph, startNodeId, goalNodeId, maxDepthLimit = 50) {
         if (result.found) {
             return {
                 path: reconstructPath(tracebackMap, goalNodeId),
-                visitedSequence: searchSequence
+                visitedSequence: searchSequence,
+                found: true
             };
         }
     }
 
-    return { path: [], visitedSequence: searchSequence };
+    return { path: [], visitedSequence: searchSequence, found: false };
 }
 
 function depthLimitedSearch(graph, currentNode, goalNodeId, limit, visitedNodes, tracebackMap, searchSequence) {
@@ -53,7 +57,7 @@ function reconstructPath(tracebackMap, goalId) {
         pathList.unshift(curr);
         curr = tracebackMap[curr];
     }
-    return pathList.length > 1 ? pathList : [];
+    return pathList;
 }
 
 // At the bottom of src/algorithms/ids.js
