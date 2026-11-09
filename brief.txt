@@ -1,0 +1,382 @@
+MIRPUR ROAD ROUTE-FINDING PROJECT: COMPLETE PROJECT BRIEF
+
+1. PROJECT OVERVIEW
+
+This project is a React + Vite web application that visualizes route finding across a Mirpur, Dhaka road network. The app loads a graph from src/data/mirpurGraph.js, lets the user choose a start node, a goal node, and one of six search algorithms, and then runs the algorithm over the graph to find a route. Results include the route path, explored sequence, cost, and execution time, and the map animates the route and traversal order.
+
+Main objectives:
+- Model a road network as a graph of connected intersections and road segments.
+- Support six route-finding strategies: BFS, DFS, IDS, Greedy Best-First Search, UCS, and A*.
+- Include dynamic route costs that respond to traffic, waterlogging, night-safety risk, and junction penalties.
+- Let the user simulate temporary road closures and nighttime risk conditions.
+- Render a map and metrics UI for exploration and debugging.
+
+Core technologies:
+- React + Vite + JSX for the interface.
+- JavaScript ES modules for app logic and algorithms.
+- Custom priority queue implementation in minHeap.js.
+- Graph data structure derived from imported OSM-like road data.
+- Haversine distance calculations and custom cost functions for weighted routing.
+
+Overall architecture:
+- src/App.jsx: application controller. Loads graph, holds user state, calls algorithms, validates results, and updates UI.
+- src/data/mirpurGraph.js: graph dataset and road-node metadata.
+- src/algorithms/*: search algorithms, graph adapter, cost logic, and simulation helpers.
+- src/modules/*: UI for sidebar controls, map visualization, and metrics display.
+- src/main.jsx: application entry point.
+
+Execution flow when the user clicks Run:
+1. The app picks the selected algorithm name from the sidebar.
+2. It constructs a routingConfig object containing hourOfDay, trafficWeight, waterlogWeight, junctionWeight, waterlogConfig, nightRiskyEdges, nightSafetyEnabled, and nightSafetyWeight.
+3. It passes the graph wrapper (with blockedEdges Set) and endpoints to the chosen function.
+4. The search function normalizes the graph, rejects blocked or missing endpoints, explores using the selected strategy, records a traceback map, and returns a path plus visitedSequence.
+5. App.jsx measures performance.now() around the synchronous search call.
+6. It recomputes route cost with calculateRouteCost(path, graph, routingConfig) and verifies whether the raw algorithm result and path match the computed cost.
+7. InteractiveMap.jsx renders the route and traversal animation; MetricsPanel.jsx displays cost, duration, path length, and explored-node count.
+
+2. PROJECT STRUCTURE
+
+Important directories and files:
+
+- src/App.jsx
+  Responsibility: central controller for the entire app.
+  Important exports: default App component.
+  Uses: algorithm modules, routingCosts.js, selectRandomBlockedEdges, selectRandomNightRiskyEdges, SidebarControls, InteractiveMap, MetricsPanel.
+  Contribution: orchestrates all state changes and search execution.
+
+- src/main.jsx
+  Responsibility: mounts the React app.
+  Used by: Vite runtime.
+
+- src/data/mirpurGraph.js
+  Responsibility: contains the Mirpur road graph as a large exported object.
+  Important exports: MIRPUR_GRAPH.
+  Structure: graph.nodes and graph.adjacency.
+  Contribution: provides all nodes (roads/intersections) and directed adjacency edges.
+
+- src/algorithms/graphAdapter.js
+  Responsibility: converts graph data into a normalized search graph and centralizes blocked-edge logic.
+  Important exports: normalizeSearchGraph, getEdgeKey, canTraverseEdge, canTraverseWeightedEdge, hasBlockedEndpoint.
+  Used by all search algorithms and cost code.
+
+- src/algorithms/minHeap.js
+  Responsibility: custom min-priority queue used by UCS, Greedy Best-First Search, and A*.
+  Important exports: CustomMinHeap.
+  Contribution: supports efficient priority ordering.
+
+- src/algorithms/bfs.js
+  Responsibility: BFS implementation.
+  Export: bfs.
+  Contribution: layered expansion over unweighted graph.
+
+- src/algorithms/dfs.js
+  Responsibility: DFS implementation.
+  Export: dfs.
+  Contribution: stack-based depth-first traversal.
+
+- src/algorithms/ids.js
+  Responsibility: iterative deepening depth-limited search.
+  Export: ids.
+  Contribution: repeated depth-limited DFS to reduce memory use at the cost of repeated work.
+
+- src/algorithms/greedyBFS.js
+  Responsibility: Greedy Best-First Search.
+  Export: greedyBFS.
+  Contribution: selects next node by heuristic value only, not accumulated cost.
+
+- src/algorithms/ucs.js
+  Responsibility: Uniform Cost Search implementation.
+  Export: ucs.
+  Contribution: expands minimum-cost frontier node using cumulative path cost.
+
+- src/algorithms/astar.js
+  Responsibility: A* search implementation.
+  Export: astar.
+  Contribution: uses cumulative cost + heuristic to prioritize promising nodes.
+
+- src/algorithms/routingCosts.js
+  Responsibility: dynamic routing-weight logic.
+  Important exports: haversineDistance, getTrafficIntensity, getTrafficPenalty, getWaterloggedPenalty, junctionPenalty, calculateTraversalCost, calculateHeuristic, calculateRouteCost, isNightTime, getNightSafetyMultiplier, getNightSafetyCost.
+  Used by all weighted searches and validation logic.
+
+- src/algorithms/edgeBlockSimulation.js
+  Responsibility: random temporary road-blocking simulation.
+  Important exports: selectRandomBlockedEdges.
+  Contribution: chooses roads near the Start–Goal corridor and adds them to a Set of blocked physical edge keys.
+
+- src/algorithms/nightSafetySimulation.js
+  Responsibility: random nighttime risk simulation.
+  Important exports: selectRandomNightRiskyEdges.
+  Contribution: marks risky roads for nighttime penalty without making them unusable.
+
+- src/modules/SidebarControls.jsx
+  Responsibility: controls for search algorithm, start/goal selection, block simulation, traffic, waterlogging, night safety, and execution.
+
+- src/modules/InteractiveMap.jsx
+  Responsibility: map rendering and animation; displays graph nodes, blocked roads, risky roads, and the route.
+
+- src/modules/MetricsPanel.jsx
+  Responsibility: displays route metrics, duration, explored-node sequence, and run history.
+
+- src/algorithms/edgeBlockSimulation.test.js
+  Responsibility: tests for random edge-block selection logic.
+
+- src/algorithms/nightSafetySimulation.test.js
+  Responsibility: tests for the night-risk selection and safety multiplier logic.
+
+3. GRAPH STRUCTURE AND DATA REPRESENTATION
+
+The graph is a directed adjacency graph built from the Mirpur road network.
+
+Representation:
+- graph.nodes[nodeId]: node metadata such as id, lat, lon, isBlocked, tags, and OSM metadata.
+- graph.adjacency[nodeId]: outgoing edge objects from that node.
+
+Each edge object includes a destination nodeId and metadata such as baseWeight, sourceWayIds, and blocked flags. Searches follow adjacency direction rather than a conceptual undirected interpretation, although the app uses a canonical key so both directions of a physical road can be treated as the same road for closure logic.
+
+Node IDs:
+- Node IDs are strings, typically OSM node IDs such as "osm-61742211".
+- The application uses String(nodeId) consistently when comparing edges and nodes.
+
+Edge and adjacency handling:
+- A road that is bidirectional is represented by two entries: one in each direction.
+- One-way roads appear only in the allowed direction.
+- The helper getEdgeKey(fromId, toId) canonicalizes an undirected physical edge as:
+  JSON.stringify([String(fromId), String(toId)].sort())
+- This means [A, B] and [B, A] share the same physical-edge key, even though the graph is stored as directed adjacency.
+
+Blocked nodes and edges:
+- graph.nodes[nodeId].isBlocked marks a node as blocked.
+- Edge-level temporary closures are passed through a wrapper object using blockedEdges: a Set of canonical edge keys.
+- normalizeSearchGraph() copies neighbor entries and marks edge.blocked if the edge key matches a blocked physical edge key.
+- The original MIRPUR_GRAPH is never mutated.
+
+Graph normalization:
+- normalizeSearchGraph(inputGraph) accepts a graph with nodes and adjacency, and returns a node-indexed object where each node contains its neighbor list.
+- If blockedEdges is present, each neighbor is annotated with blocked: true when the edge key is in the blocked set.
+- This allows algorithms to use one unified representation regardless of the underlying graph shape.
+
+Example:
+- If fromId = "osm-001" and toId = "osm-002", then the physical edge key is computed as getEdgeKey("osm-001", "osm-002").
+- The reverse direction uses the same key, so temporary road closures affect both directions consistently.
+
+4. ALL SIX SEARCH ALGORITHMS
+
+BFS (Breadth-First Search)
+- Function: runBFS in bfs.js, exported as bfs.
+- Data structures: queue (FIFO array), visitedNodes Set, tracebackMap, searchSequence.
+- Selection: removes queue[0] first.
+- Neighbor handling: examines adjacency entries and skips blocked or missing neighbors.
+- Reconstruction: reconstructPath(tracebackMap, goalNodeId) walks backwards from goal to start.
+- Found condition: path.length > 0.
+- Cost behavior: BFS minimizes edge count, not distance/cost. It is useful for unweighted path discovery but not the best for weighted road cost.
+- visitedSequence: list of nodes dequeued/processed in BFS order.
+
+DFS (Depth-First Search)
+- Function: runDFS in dfs.js, exported as dfs.
+- Data structures: stack, visitedNodes Set, tracebackMap.
+- Selection: stack.pop() picks the most recently added node.
+- Neighbor handling: iterates neighbors in reverse order to preserve a natural stack traversal order.
+- Reconstruction: same tracebackMap-based path reconstruction.
+- Found condition: path.length > 0.
+- Cost behavior: does not optimize for cost or distance; it explores a deep path quickly.
+- visitedSequence: order of nodes visited by the stack.
+
+IDS (Iterative Deepening Search)
+- Function: runIDS in ids.js, exported as ids.
+- Data structures: depth-limited recursive search, visitedNodes Set per depth, tracebackMap.
+- Selection: depth increases from 0 upwards until maxDepthLimit (default 50).
+- Neighbor handling: searches depth-limited DFS with recursion.
+- Reconstruction: reconstructPath after a successful depth-limited DFS.
+- Found condition: result.found true.
+- Cost behavior: not weighted; explores by depth, often repeating work across levels.
+- visitedSequence: cumulative sequence across iterations.
+
+Greedy Best-First Search
+- Function: runGreedyBFS in greedyBFS.js, exported as greedyBFS.
+- Data structures: CustomMinHeap priority queue, visitedNodes Set, tracebackMap.
+- Selection: smallest heuristic value to goal wins.
+- Neighbor handling: ignores cumulative cost and greedily prioritizes estimated closeness.
+- Cost behavior: uses calculateHeuristic(currentNode, goalNode, routingConfig) for priority. Night risk is added via getNightSafetyCost when selecting a next node.
+- Found condition: path.length > 0.
+- Limitation: can get trapped in poor local decisions and over-prioritize heuristic value over actual route cost.
+
+UCS (Uniform Cost Search)
+- Function: runUCS in ucs.js, exported as ucs.
+- Data structures: CustomMinHeap, costRegistry object, tracebackMap, visitedNodes Set.
+- Selection: frontier node with minimum accumulated path cost is expanded next.
+- Neighbor handling: only canTraverseWeightedEdge passes; edge must be valid and have positive baseWeight, finite coordinates, and not be blocked.
+- Cost behavior: calculates dynamicWeight = calculateTraversalCost(current, next, routingConfig, searchGraph).
+- Path reconstruction: reconstructPath from tracebackMap.
+- Found condition: path.length > 0 and costRegistry[goalNodeId] is finite.
+- Cost report: returns totalCost along the found route.
+
+A*
+- Function: runAStar in astar.js, exported as astar.
+- Data structures: CustomMinHeap, costRegistry, tracebackMap, visitedNodes Set.
+- Selection: chooses lowest f(n) = g(n) + h(n) according to the priority queue.
+- Neighbor handling: same as UCS but includes heuristic cost on insertion of next node.
+- Cost behavior: uses accumulated cost + calculateHeuristic(nextNode, goalNode, routingConfig, { includeWaterlogging: false }).
+- Found condition: path.length > 0 and costRegistry[goalNodeId] is finite.
+- Difference from UCS: A* uses an informed heuristic to guide exploration, while UCS expands purely by accumulated cost.
+
+5. DETAILED ROUTING COST CALCULATION
+
+Core file: src/algorithms/routingCosts.js.
+
+Important functions:
+
+- haversineDistance(fromNode, toNode)
+  Purpose: compute geographic distance in meters between two coordinates.
+  Parameters: fromNode and toNode with lat/lon properties.
+  Return: distance in meters; NaN if invalid coordinates.
+  Calculation: uses Earth radius 6371008.8 meters and the standard haversine formula.
+  Role: used as a base travel distance for routing costs and heuristics.
+
+- getTrafficIntensity(hourOfDay)
+  Purpose: map hour-of-day to a traffic multiplier.
+  Relevant time bands in code:
+  - 08:00-09:00 => 1.25
+  - 09:00-10:00 => 1.5
+  - 10:00-11:00 => 1.25
+  - 11:00-16:00 => 1
+  - 16:00-17:00 => 1.25
+  - 17:00-18:00 => 1.5
+  - 18:00-19:00 => 1.25
+  - 19:00-22:00 => 1
+  - otherwise => 0.75
+  Role: creates a time-dependent travel penalty multiplier for the current edge cost.
+
+- getTrafficPenalty(routingConfig)
+  Purpose: turn the traffic intensity into a percentage penalty.
+  Calculation: getTrafficIntensity(hourOfDay) * trafficWeight.
+  Return: a numeric amount used as a percentage-like multiplier term in cost calculations.
+
+- getWaterloggedPenalty(node, routingConfig)
+  Purpose: add a penalty if the node is within a configured waterlogging zone.
+  Parameters: node, routingConfig.waterlogConfig, routingConfig.waterlogWeight.
+  Logic: if waterlogConfig.active is true, radius and intensity are valid, and the node is within radius from the waterlog center, the penalty is calculated as:
+  intensity * radius * 2 * weight
+  Return: 0 if outside the zone or config invalid.
+
+- junctionPenalty(node, graph, routingConfig)
+  Purpose: add a cost for entering or reaching a high-degree junction.
+  Logic: computes adjacent node set via normalizeSearchGraph(), then if degree > 3 and junctionWeight > 0, returns the configured junction weight.
+  This is a route cost penalty used for major junctions, not a general graph degree measure for all nodes.
+
+- calculateTraversalCost(fromNode, toNode, routingConfig, graph, countedJunctions)
+  Purpose: compute the dynamic cost of traversing one road segment.
+  Main formula implemented in code:
+  cost = ( (1 + ((getTrafficPenalty(routingConfig) + getWaterloggedPenalty(toNode, routingConfig)) * 0.01)) * haversineDistance(fromNode, toNode) * getNightSafetyMultiplier(fromNode, toNode, routingConfig) ) + junctionCost
+  Where:
+  - junctionCost = 0 if the destination junction was already counted in this route; otherwise junctionPenalty(toNode, graph, routingConfig)
+  - getNightSafetyMultiplier returns 1 if no risky nighttime edge is active; otherwise 1 + nightSafetyWeight
+  - edge.blocked is treated as Infinity.
+
+- calculateHeuristic(currentNode, goalNode, routingConfig, options)
+  Purpose: estimate distance-to-goal for A* and Greedy Best-First Search.
+  Calculation:
+  waterloggingPenalty = options.includeWaterlogging === false ? 0 : getWaterloggedPenalty(currentNode, routingConfig)
+  penalty = getTrafficPenalty(routingConfig) + waterloggingPenalty
+  multiplier = 1 + (penalty * 0.01)
+  distance = haversineDistance(currentNode, goalNode)
+  return multiplier * distance
+  This is a weighted straight-line distance estimate, not the exact traversal cost.
+
+- calculateRouteCost(path, graph, routingConfig)
+  Purpose: re-evaluate the final route independently from the algorithm and validate the result.
+  Logic: iterate over consecutive node pairs in path, reject invalid or blocked steps, then sum calculateTraversalCost() for each edge. If any node or edge is invalid, it returns null.
+  App.jsx compares the algorithm-reported totalCost to this recalculated validation cost and accepts the route only if the values are consistent within tolerance.
+
+6. HEURISTIC CALCULATION AND A* BEHAVIOR
+
+Actual meaning of g(n), h(n), f(n):
+- g(n): the accumulated cost from the start to node n.
+- h(n): the estimated remaining cost to the goal, implemented via calculateHeuristic.
+- f(n): priority used by the heap. In A*, f(n) = g(n) + h(n).
+
+How heuristic is calculated:
+- It uses Haversine distance between currentNode and goalNode.
+- It multiplies that straight-line distance by a traffic and optionally waterlogging-aware multiplier.
+- For A*, in astar.js, the start-node priority uses calculateHeuristic(start, goal, config, { includeWaterlogging: false }).
+- Later, each child priority is totalCostSoFar + heuristic(current, goal, config, { includeWaterlogging: false }).
+
+Important note:
+- The heuristic is not the full dynamic route cost; it deliberately omits some factors and uses straight-line distance with a simplified multiplier.
+- It is intended to be an optimistic estimate, but because it uses traffic-like multipliers and waterlogging may be included or omitted depending on option, it is not a perfect admissible lower bound in all cases.
+
+UCS vs A*:
+- UCS expands by lowest accumulated cost g(n) only.
+- A* expands by lowest f(n) = g(n) + h(n), which is usually more efficient.
+- Greedy Best-First Search expands by lowest h(n) only and may ignore actual cost.
+
+7. PERFORMANCE METRICS
+
+Execution Time
+- App.jsx wraps the synchronous selected search algorithm call with performance.now() before and after the call.
+- The measured time covers the algorithms themselves and the cost-calculation logic inside the chosen function; the map animation is not included in that measurement.
+- The measured time is displayed in milliseconds (ms) via the UI.
+
+Explored nodes
+- The search algorithms return visitedSequence.
+- BFS visitedSequence is the queue processing order.
+- DFS visitedSequence is the order of stack pops.
+- UCS/A*/Greedy visitedSequence contains nodes that were extracted/expanded from the frontier.
+- The app counts elements in visitedSequence to estimate explored nodes.
+- The start node is included if it is processed; the goal node is included if the algorithm reaches it.
+
+Route cost
+- For weighted algorithms, the algorithm itself returns totalCost.
+- App.jsx independently validates it by calling calculateRouteCost(path, graph, routingConfig).
+- If the reported totalCost and the calculated route cost differ beyond a small tolerance, the route is considered invalid for display.
+- If the path is unreachable, blocked, or the cost is not finite, the app treats the result as no valid route.
+
+Path length
+- The app does not treat path length as the same as weighted cost.
+- Path length is the number of nodes in the route; weighted route cost is the sum of dynamic traversal costs along the route.
+
+8. RANDOM ROAD BLOCKING SIMULATION
+
+The blocking logic is in edgeBlockSimulation.js.
+
+Function flow:
+- selectRandomBlockedEdges(graph, startNodeId, goalNodeId, requestedCount)
+- Normalizes the graph with normalizeSearchGraph(graph), then checks if the start and goal are valid and not identical.
+- Computes the direct route distance between start and goal with haversineDistance().
+- Sets corridor width with getCorridorWidth(routeDistance): between 200 and 500 meters, capped at 20% of route distance.
+- Finds all valid physical edges in the graph, deduplicated using getEdgeKey(fromId, toId).
+- Filters edges that are:
+  - valid and finite
+  - not already permanently blocked
+  - not connected directly to start or goal
+  - whose midpoint is within the Start–Goal corridor width
+- Shuffles candidates using a Fisher-Yates-like randomization loop and selects the first requestedCount edges.
+
+Behavior:
+- The graph is protected from mutation; temporary blocks are represented in a Set of edge keys and applied only in the normalized search graph.
+- A blocked road remains traversable only when the block is not in the Set; otherwise the edge is marked blocked during normalization.
+- This means temporary road closures affect both directions using canonical keys, and algorithms detect them via canTraverseEdge() / canTraverseWeightedEdge().
+
+9. RANDOM NIGHT SAFETY SIMULATION
+
+The night-risk simulation is in nightSafetySimulation.js.
+
+Behavior:
+- App.jsx passes the selected Start and Goal IDs to selectRandomNightRiskyEdges(graph, startNodeId, goalNodeId, requestedCount).
+- Selection is limited to physical roads whose two endpoint nodes are within seven graph levels of Start or Goal. Both endpoint nodes begin at level 0; the selector explores outward through unblocked outgoing adjacency edges to level 7, then randomly selects unique physical roads from that combined neighborhood.
+- The selector normalizes the graph, deduplicates physical edges with getEdgeKey(fromId, toId), and filters for valid unblocked edges.
+- It uses the same canonical edge-key behavior, so reverse-direction edges share the risk state by key.
+- Selected roads remain traversable and are highlighted yellow; blocked roads remain red and take display priority.
+- The project treats nighttime as 22:00 through 05:59, via isNightTime(hourOfDay): normalizedHour >= 22 || normalizedHour < 6.
+- This is a safety context rather than a hard block: risky roads remain traversable but incur a cost multiplier.
+- getNightSafetyMultiplier returns 1 if not nighttime or not risky; otherwise it returns 1 + nightSafetyWeight.
+- The safety penalty is applied in calculateTraversalCost as a multiplicative factor on the segment cost, in addition to traffic and waterlogging penalties.
+- This differs from road blocking because a risky road is still usable; it is just more expensive at night.
+
+10. SUMMARY
+
+This project is a real-world road-routing simulator designed to compare pathfinding strategies on a spatial graph. It combines a map-based UI, a directed road graph, tuned cost functions, and route-visualization features in one React app. The most important behavior is that routing is not pure graph distance: costs are dynamic and depend on traffic time, waterlogging, junction degree, and nighttime risk. The weighted algorithms (UCS, A*, Greedy Best-First Search) all rely on the same route-cost model, while the unweighted algorithms (BFS, DFS, IDS) remain simpler but less realistic for travel-cost optimization.
+
+The central pattern across the project is: normalize graph -> apply temporary blocks or risk metadata -> run algorithm -> reconstruct path -> validate cost -> visualize route and metrics.
+
+This project is best understood as a graph-search and route-optimization simulator, not just a static shortest-path demo.
