@@ -1,11 +1,14 @@
-import { CustomMinHeap } from './minHeap';
-import { canTraverseEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter';
-import { calculateHeuristic } from './routingCosts';
+import { CustomMinHeap } from './minHeap.js';
+import { canTraverseEdge, hasBlockedEndpoint, normalizeSearchGraph } from './graphAdapter.js';
+import { calculateHeuristic, getNightSafetyCost, junctionPenalty } from './routingCosts.js';
 
 export function runGreedyBFS(graph, startNodeId, goalNodeId, routingConfig = {}) {
     const searchGraph = normalizeSearchGraph(graph);
     if (!searchGraph[startNodeId] || !searchGraph[goalNodeId] || hasBlockedEndpoint(searchGraph, startNodeId, goalNodeId)) {
-        return { path: [], visitedSequence: [] };
+        return { path: [], visitedSequence: [], found: false };
+    }
+    if (startNodeId === goalNodeId) {
+        return { path: [startNodeId], visitedSequence: [startNodeId], found: true };
     }
 
     const frontier = new CustomMinHeap();
@@ -32,17 +35,17 @@ export function runGreedyBFS(graph, startNodeId, goalNodeId, routingConfig = {})
             if (!visitedNodes.has(nextNode)) {
                 if (tracebackMap[nextNode] === undefined) {
                     tracebackMap[nextNode] = currentNode;
-                    const heuristicVal = calculateHeuristic(searchGraph[nextNode], searchGraph[goalNodeId], routingConfig);
+                    const heuristicVal = calculateHeuristic(searchGraph[nextNode], searchGraph[goalNodeId], routingConfig)
+                       // + getNightSafetyCost(searchGraph[currentNode], searchGraph[nextNode], routingConfig)
+                        //+ junctionPenalty(searchGraph[nextNode], searchGraph, routingConfig);
                     frontier.insert({ id: nextNode, priority: heuristicVal });
                 }
             }
         }
     }
 
-    return {
-        path: reconstructPath(tracebackMap, goalNodeId),
-        visitedSequence: searchSequence
-    };
+    const path = reconstructPath(tracebackMap, goalNodeId);
+    return { path, visitedSequence: searchSequence, found: path.length > 0 };
 }
 
 function reconstructPath(tracebackMap, goalId) {
@@ -52,7 +55,7 @@ function reconstructPath(tracebackMap, goalId) {
         pathList.unshift(curr);
         curr = tracebackMap[curr];
     }
-    return pathList.length > 1 ? pathList : [];
+    return pathList;
 }
 
 // At the bottom of src/algorithms/greedyBFS.js
